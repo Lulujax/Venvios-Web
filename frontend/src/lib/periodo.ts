@@ -1,4 +1,4 @@
-export type AtajoPeriodo = 'hoy' | 'ayer' | 'semana' | 'mes' | 'mes-pasado' | 'ultimos-30' | 'ultimos-60' | 'ultimos-90';
+export type AtajoPeriodo = 'hoy' | 'ayer' | 'semana' | 'mes' | 'mes-pasado' | 'ultimos-30';
 
 export interface RangoFechas {
   desde: string;
@@ -12,11 +12,9 @@ export const ATAJOS_PERIODO: Array<{ valor: AtajoPeriodo; etiqueta: string }> = 
   { valor: 'mes', etiqueta: 'Este mes' },
   { valor: 'mes-pasado', etiqueta: 'Mes pasado' },
   { valor: 'ultimos-30', etiqueta: 'Últimos 30 días' },
-  { valor: 'ultimos-60', etiqueta: 'Últimos 60 días' },
-  { valor: 'ultimos-90', etiqueta: 'Últimos 90 días' },
 ];
 
-const DIAS_ATRAS: Partial<Record<AtajoPeriodo, number>> = { 'ultimos-30': 30, 'ultimos-60': 60, 'ultimos-90': 90 };
+const DIAS_ATRAS: Partial<Record<AtajoPeriodo, number>> = { 'ultimos-30': 30 };
 
 export function fechaLocal(fecha: Date): string {
   if (!(fecha instanceof Date) || Number.isNaN(fecha.getTime())) throw new Error('La fecha para el periodo no es válida.');
@@ -63,4 +61,16 @@ export function atajoDeRango(desde: string, hasta: string, ahora: Date = new Dat
     return rango.desde === desde && rango.hasta === hasta;
   });
   return coincidencia?.valor ?? null;
+}
+
+export function esAtajoPeriodo(valor: string | null): valor is AtajoPeriodo {
+  return ATAJOS_PERIODO.some((atajo) => atajo.valor === valor);
+}
+
+export function atajoMarcado(atajoGuardado: string | null, desde: string, hasta: string, ahora: Date = new Date()): AtajoPeriodo | null {
+  if (esAtajoPeriodo(atajoGuardado)) {
+    const rango = rangoDeAtajo(atajoGuardado, ahora);
+    if (rango.desde === desde && rango.hasta === hasta) return atajoGuardado;
+  }
+  return atajoDeRango(desde, hasta, ahora);
 }

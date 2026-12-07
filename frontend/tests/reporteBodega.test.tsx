@@ -104,7 +104,7 @@ describe('ReporteBodega (T-12, T-13, T-14)', () => {
     expect((screen.getByLabelText('Desde') as HTMLInputElement).value).toBe('');
     expect(screen.queryByRole('button', { name: 'Limpiar todo' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Últimos 60 días' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Últimos 30 días' }));
     expect(screen.getByRole('button', { name: 'Limpiar todo' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Limpiar todo' }));
     expect((screen.getByLabelText('Desde') as HTMLInputElement).value).toBe('');

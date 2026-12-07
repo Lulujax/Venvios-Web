@@ -6,7 +6,7 @@ import { Alerta, Cargando, ErrorCarga } from '../../components/ui';
 import { ambitoActual, CABECERA_AMBITO } from '../../lib/ambito';
 import { api, mensajeDeError } from '../../lib/api';
 import { formatearFecha, formatearKg } from '../../lib/formato';
-import { ATAJOS_PERIODO, atajoDeRango, fechaLocal, rangoDeAtajo, type AtajoPeriodo } from '../../lib/periodo';
+import { ATAJOS_PERIODO, atajoMarcado, fechaLocal, rangoDeAtajo, type AtajoPeriodo } from '../../lib/periodo';
 import type {
   ClienteFiltroVista,
   DestinoSalida,
@@ -399,7 +399,7 @@ export default function ReporteBodega() {
   const [errorReporte, setErrorReporte] = useState<string | null>(null);
 
   const rangoInvertido = Boolean(desde && hasta && desde > hasta);
-  const atajoElegido = atajoDeRango(desde, hasta);
+  const atajoElegido = atajoMarcado(params.get('atajo'), desde, hasta);
   const faltaClienteObligatorio = tipo === 'estado-de-cuenta' && !clienteId;
 
   const consultaApi = new URLSearchParams();
@@ -451,6 +451,7 @@ export default function ReporteBodega() {
         const hoy = rangoDeAtajo('hoy');
         nuevos.set('desde', hoy.desde);
         nuevos.set('hasta', hoy.hasta);
+        nuevos.set('atajo', 'hoy');
       }
     });
     setErrorReporte(null);
@@ -475,6 +476,7 @@ export default function ReporteBodega() {
       if (!nuevos.get('tipo')) nuevos.set('tipo', tipo);
       nuevos.set('desde', rango.desde);
       nuevos.set('hasta', rango.hasta);
+      nuevos.set('atajo', atajo);
     });
   }
 
@@ -482,6 +484,7 @@ export default function ReporteBodega() {
     actualizarUrl((nuevos) => {
       nuevos.delete('desde');
       nuevos.delete('hasta');
+      nuevos.delete('atajo');
     });
   }
 

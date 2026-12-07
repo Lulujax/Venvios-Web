@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ATAJOS_PERIODO, atajoDeRango, fechaLocal, rangoDeAtajo } from '../src/lib/periodo';
+import { ATAJOS_PERIODO, atajoDeRango, atajoMarcado, esAtajoPeriodo, fechaLocal, rangoDeAtajo } from '../src/lib/periodo';
 
 const MIERCOLES = new Date(2026, 11, 9, 10, 0);
 const LUNES = new Date(2026, 11, 7, 8, 0);
@@ -45,5 +45,24 @@ describe('atajos de periodo (T-16)', () => {
   it('error: rechaza una fecha inválida o un atajo desconocido', () => {
     expect(() => fechaLocal(new Date('no-es-fecha'))).toThrow(/no es válida/);
     expect(() => rangoDeAtajo('trimestre' as 'hoy', MIERCOLES)).toThrow(/desconocido/);
+  });
+
+  it('marca el atajo tocado aunque otro dé las mismas fechas (un lunes, semana = hoy)', () => {
+    expect(atajoMarcado('semana', '2026-12-07', '2026-12-07', LUNES)).toBe('semana');
+    expect(atajoMarcado('hoy', '2026-12-07', '2026-12-07', LUNES)).toBe('hoy');
+    expect(atajoMarcado('mes', '2026-12-01', '2026-12-01', PRIMERO_DE_MES), 'día 1: este mes = hoy').toBe('mes');
+  });
+
+  it('caso límite: sin atajo guardado, o si se cambiaron las fechas a mano, deduce por las fechas', () => {
+    expect(atajoMarcado(null, '2026-12-07', '2026-12-09', MIERCOLES)).toBe('semana');
+    expect(atajoMarcado('semana', '2026-12-02', '2026-12-09', MIERCOLES), 'fechas editadas').toBeNull();
+    expect(atajoMarcado('semana', '', '', MIERCOLES), 'sin periodo').toBeNull();
+  });
+
+  it('error: ignora un atajo guardado desconocido o quitado (60 y 90 días)', () => {
+    expect(esAtajoPeriodo('ultimos-60')).toBe(false);
+    expect(esAtajoPeriodo('ultimos-90')).toBe(false);
+    expect(ATAJOS_PERIODO.map((atajo) => atajo.etiqueta)).not.toContain('Últimos 60 días');
+    expect(atajoMarcado('ultimos-90', '2026-12-09', '2026-12-09', MIERCOLES)).toBe('hoy');
   });
 });
