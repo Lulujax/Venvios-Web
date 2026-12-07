@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom';
-import { FiBell, FiCopy, FiCreditCard, FiLayers, FiPackage, FiPlus } from 'react-icons/fi';
+import { FiBell, FiCopy, FiCreditCard, FiLayers, FiMapPin, FiPackage, FiPlus } from 'react-icons/fi';
 import { ContenidoCuenta, EncabezadoCuenta, TarjetaCifra, useEnviosCliente } from '../../components/CuentaPiezas';
 import { Cargando, ErrorCarga, useAviso } from '../../components/ui';
 import { api } from '../../lib/api';
+import { armarFilasCasillero, textoCasillero, type FilaCasillero } from '../../lib/casillero';
 import { useAuth } from '../../lib/auth';
 import { resumirCuenta } from '../../lib/cuenta';
 import { formatearUsd, primerNombre } from '../../lib/formato';
@@ -21,6 +22,51 @@ function FilaDireccion({ etiqueta, valor }: { etiqueta: string; valor: string })
         <FiCopy aria-hidden />
       </button>
     </div>
+  );
+}
+
+function filasSeguras(codigo: string, nombre: string, info: InfoPublica | null): FilaCasillero[] | null {
+  if (!info || !codigo || !nombre) return null;
+  try {
+    return armarFilasCasillero({ codigo, nombre, direccion: info.contacto.direccion, whatsapp: info.contacto.whatsapp });
+  } catch (error) {
+    console.warn('No se pudo armar la dirección del casillero', { motivo: error instanceof Error ? error.message : 'desconocido' });
+    return null;
+  }
+}
+
+function DireccionCasillero({ codigo, nombre, info }: { codigo: string; nombre: string; info: InfoPublica | null }) {
+  const avisar = useAviso();
+  const filas = filasSeguras(codigo, nombre, info);
+  const copiarTodo = () => {
+    if (!filas) return;
+    void navigator.clipboard?.writeText(textoCasillero(filas)).then(() => avisar('Dirección completa copiada.'));
+  };
+
+  return (
+    <section className="tarjeta mt-8 p-5 sm:p-6" aria-labelledby="titulo-direccion">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 id="titulo-direccion" className="flex items-center gap-2 text-xl"><FiMapPin className="shrink-0 text-oro" aria-hidden /> Tu dirección de casillero</h2>
+          <p className="mt-1 text-sm text-suave">Compra en Shein, Temu, AliExpress, Amazon, eBay y más. Copia estos datos en la dirección de entrega de la app y listo: nosotros lo recibimos en Cúcuta y te lo llevamos a Venezuela.</p>
+        </div>
+        {filas && (
+          <button type="button" className="btn btn-acento btn-chico shrink-0" onClick={copiarTodo}>
+            <FiCopy aria-hidden /> Copiar todo
+          </button>
+        )}
+      </div>
+      <p className="mt-4 rounded-2xl bg-oro-100 px-4 py-3 text-sm text-marino-900">
+        <span className="font-bold">Importante:</span> escribe tu número de casillero <span className="codigo font-bold">{codigo}</span> junto a tu nombre, así identificamos tu paquete al llegar.
+      </p>
+      {filas ? (
+        <div className="mt-4 rounded-2xl border border-linea px-4">
+          {filas.map((fila) => <FilaDireccion key={fila.etiqueta} etiqueta={fila.etiqueta} valor={fila.valor} />)}
+        </div>
+      ) : (
+        <div className="mt-4"><Cargando lineas={3} /></div>
+      )}
+    </section>
   );
 }
 
@@ -77,14 +123,7 @@ export function Inicio() {
           </div>
         )}
 
-        <section className="tarjeta mt-8 p-5 sm:p-6" aria-labelledby="titulo-direccion">
-          <h2 id="titulo-direccion" className="text-xl">¿Cómo enviar tus compras a tu casillero?</h2>
-          <p className="mt-1 text-sm text-suave">Usa estos datos como dirección de entrega en la tienda. Tu número de casillero va en el nombre para que identifiquemos tu paquete.</p>
-          <div className="mt-4 rounded-2xl border border-linea px-4">
-            <FilaDireccion etiqueta="Nombre" valor={`${usuario?.codigo ?? ''} - ${usuario?.nombre ?? ''}`} />
-            <FilaDireccion etiqueta="Dirección" valor={info?.contacto.direccion ?? 'Cúcuta, Colombia'} />
-          </div>
-        </section>
+        <DireccionCasillero codigo={usuario?.codigo ?? ''} nombre={usuario?.nombre ?? ''} info={info} />
       </ContenidoCuenta>
     </>
   );

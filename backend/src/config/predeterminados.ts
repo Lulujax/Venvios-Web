@@ -96,7 +96,7 @@ export const TRANSPORTISTAS_INICIALES: TransportistaConfig[] = [
 export const CONTACTO_INICIAL: Contacto = {
   whatsapp: '573237968740',
   correo: 'contacto@venviosexpress.com',
-  direccion: 'Av. 3 #8-03, piso 2, local 02, sector Centro, Barrio Latino, Cúcuta',
+  direccion: 'Av. 3 Calle 8-03, Piso 2, Local 2, Barrio Latino, Frente al Parque P. Nacional',
   horario: 'Lunes a sábado, 8:00 am a 5:00 pm (hora Colombia), horario continuo. Domingos y feriados no laboramos.',
   instagram: 'https://instagram.com/venviosexpress',
   facebook: 'https://facebook.com/venviosexpress',
