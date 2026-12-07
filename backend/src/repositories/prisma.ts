@@ -440,6 +440,16 @@ export class EnvioPrisma implements EnvioRepository {
     const filas = await this.bd.evento.findMany({ where: { envioId }, orderBy: { creadoEn: 'asc' } });
     return filas.map((fila) => ({ ...fila, datos: (fila.datos as Record<string, unknown> | null) ?? null }));
   }
+
+  async ultimaFechaDeEvento(envioIds: string[], tipo: string): Promise<Map<string, Date>> {
+    const resultado = new Map<string, Date>();
+    if (envioIds.length === 0) return resultado;
+    const grupos = await this.bd.evento.groupBy({ by: ['envioId'], where: { envioId: { in: envioIds }, tipo }, _max: { creadoEn: true } });
+    for (const grupo of grupos) {
+      if (grupo._max.creadoEn) resultado.set(grupo.envioId, grupo._max.creadoEn);
+    }
+    return resultado;
+  }
 }
 
 export class PagoPrisma implements PagoRepository {

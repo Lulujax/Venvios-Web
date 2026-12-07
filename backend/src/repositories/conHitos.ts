@@ -106,4 +106,8 @@ export class EnvioConHitos implements EnvioRepository {
   eventosDe(envioId: string): Promise<Evento[]> {
     return this.interno.eventosDe(envioId);
   }
+
+  ultimaFechaDeEvento(envioIds: string[], tipo: string): Promise<Map<string, Date>> {
+    return this.interno.ultimaFechaDeEvento(envioIds, tipo);
+  }
 }

@@ -6,7 +6,7 @@ import multer from 'multer';
 import { z, ZodError } from 'zod';
 import type { Contexto } from '../config/contexto';
 import { ESTADOS_ENVIO } from '../domain/estados';
-import { ETAPAS_INVENTARIO } from '../domain/reportes';
+import { ETAPAS_INVENTARIO, ETAPAS_SALIDA, TRANSPORTISTAS_SALIDA } from '../domain/reportes';
 import { ambitoDeRol, type Ambito, type Rol, type Usuario } from '../repositories/tipos';
 import { MAX_BYTES_IMAGEN, type ArchivoEntrada } from '../services/Almacenamiento';
 import { esPersonal, type Actor, type FiltroBodega } from '../services/EnvioService';
@@ -441,6 +441,8 @@ export function crearApp(contexto: Contexto): express.Express {
     etapa: z.enum(ETAPAS_INVENTARIO).optional(),
     minDias: z.coerce.number().int().min(1).max(3650).optional(),
     soloSinAvisar: z.enum(['0', '1', 'true', 'false']).optional(),
+    transportista: z.enum(TRANSPORTISTAS_SALIDA).optional(),
+    estadoSalida: z.enum(ETAPAS_SALIDA).optional(),
     desde: z.string().trim().optional(),
     hasta: z.string().trim().optional(),
   });
@@ -450,6 +452,8 @@ export function crearApp(contexto: Contexto): express.Express {
       etapa: textoOpcional(req.query.etapa),
       minDias: textoOpcional(req.query.minDias),
       soloSinAvisar: textoOpcional(req.query.soloSinAvisar),
+      transportista: textoOpcional(req.query.transportista),
+      estadoSalida: textoOpcional(req.query.estadoSalida),
       desde: textoOpcional(req.query.desde),
       hasta: textoOpcional(req.query.hasta),
     });
@@ -458,6 +462,8 @@ export function crearApp(contexto: Contexto): express.Express {
       etapa: bruto.etapa,
       minDias: bruto.minDias,
       soloSinAvisar: bruto.soloSinAvisar === '1' || bruto.soloSinAvisar === 'true',
+      transportista: bruto.transportista,
+      estadoSalida: bruto.estadoSalida,
       desde: bruto.desde,
       hasta: bruto.hasta,
     };

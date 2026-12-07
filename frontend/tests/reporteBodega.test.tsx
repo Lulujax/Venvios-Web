@@ -179,4 +179,74 @@ describe('ReporteBodega (T-12, T-13, T-14)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Descargar PDF/ }));
     expect(await screen.findByText(/Tu sesión venció/)).toBeTruthy();
   });
+
+  it('T-20: Salidas a Venezuela marca «Hoy» solo, muestra sus filtros en la URL y el resumen con destino', async () => {
+    const consultas: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        consultas.push(url);
+        if (url.startsWith('/api/staff/reportes/salidas')) {
+          return respuestaJson({
+            clienteFiltro: null,
+            filtrosTexto: '',
+            reporte: {
+              tipo: 'salidas',
+              generadoEn: '2026-12-07T18:00:00.000Z',
+              periodo: { desde: null, hasta: null },
+              resumen: { totalEnvios: 1, totalPaquetes: 2, pesoTotalKg: 4.5, porTransportista: { MRW: 0, ZOOM: 1 }, enRuta: 1, entregados: 0 },
+              salidas: [
+                {
+                  envioId: 'e1',
+                  numero: 12,
+                  etapa: 'EN_RUTA',
+                  etiquetaEtapa: 'En ruta',
+                  despachadoEn: '2026-12-07T15:00:00.000Z',
+                  transportista: 'ZOOM',
+                  guia: 'ZM-123',
+                  tieneFotoGuia: false,
+                  destino: { agencia: 'Zoom Valencia Centro', ciudad: 'Valencia', estado: 'Carabobo' },
+                  pesoTotalKg: 4.5,
+                  cliente: { id: 'c1', nombre: 'Ana Prueba', codigo: 'VENV-000001' },
+                  paquetes: [{ tracking: 'TRK-A', pesoKg: 2 }, { tracking: 'TRK-B', pesoKg: 2.5 }],
+                },
+              ],
+            },
+          });
+        }
+        return respuestaJson(respuestaInventario());
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/panel/bodega/reporte']}>
+        <ReporteBodega />
+      </MemoryRouter>,
+    );
+    await screen.findByText('4,50 kg');
+    expect(screen.queryByLabelText('Transportista')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Salidas a Venezuela/ }));
+    expect(screen.getByRole('button', { name: 'Hoy' }).getAttribute('aria-pressed'), 'Hoy marcado').toBe('true');
+    const desde = (screen.getByLabelText('Desde') as HTMLInputElement).value;
+    expect(desde).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect((screen.getByLabelText('Hasta') as HTMLInputElement).value).toBe(desde);
+
+    expect(await screen.findByText('Destino: Zoom Valencia Centro – Valencia, Carabobo')).toBeTruthy();
+    expect(screen.getByText('Zoom · Guía ZM-123')).toBeTruthy();
+    expect(screen.getByText('TRK-A, TRK-B')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Transportista'), { target: { value: 'ZOOM' } });
+    fireEvent.change(screen.getByLabelText('Estado actual'), { target: { value: 'EN_RUTA' } });
+    await waitFor(() => expect(consultas.some((u) => u.includes('transportista=ZOOM') && u.includes('estadoSalida=EN_RUTA'))).toBe(true));
+    expect(screen.getByRole('button', { name: /Quitar filtro: Transportista: Zoom/ })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Este mes' }));
+    expect(screen.getByRole('button', { name: 'Este mes' }).getAttribute('aria-pressed')).toBe('true');
+    expect((screen.getByLabelText('Desde') as HTMLInputElement).value).toMatch(/-01$/);
+
+    fireEvent.click(screen.getByRole('button', { name: /Inventario de bodega/ }));
+    await waitFor(() => expect(screen.queryByLabelText('Transportista')).toBeNull());
+    expect(screen.queryByRole('button', { name: /Quitar filtro: Transportista/ }), 'el filtro de transportista se va al cambiar de tipo').toBeNull();
+  });
 });

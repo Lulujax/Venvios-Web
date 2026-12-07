@@ -289,7 +289,9 @@ export interface EventoHistorial {
   fecha: string;
 }
 
-export type TipoReporte = 'inventario' | 'prealertas-pendientes' | 'estado-de-cuenta';
+export type TipoReporte = 'inventario' | 'prealertas-pendientes' | 'estado-de-cuenta' | 'salidas';
+export type TransportistaSalida = 'MRW' | 'ZOOM';
+export type EtapaSalida = 'EN_RUTA' | 'ENTREGADO';
 export type EtapaInventario = 'EN_BODEGA' | 'SIN_DUENO' | 'ESPERANDO_PAGO' | 'LISTO_PARA_SALIR';
 export type EtapaCliente = 'POR_LLEGAR' | 'EN_BODEGA' | 'ESPERANDO_PAGO' | 'LISTO_PARA_SALIR' | 'EN_RUTA' | 'ENTREGADO';
 export type OrigenPaqueteEstado = 'PREALERTA' | 'SIN_PREALERTA' | 'SIN_REGISTRO';
@@ -406,7 +408,43 @@ export interface ReporteEstadoCuenta {
   entregados: ConsolidadoEstadoCuenta[];
 }
 
-export type ReporteGenerado = ReporteInventario | ReportePrealertasPendientes | ReporteEstadoCuenta;
+export interface DestinoSalida {
+  agencia: string | null;
+  ciudad: string | null;
+  estado: string | null;
+}
+
+export interface SalidaVista {
+  envioId: string;
+  numero: number;
+  etapa: EtapaSalida;
+  etiquetaEtapa: string;
+  despachadoEn: string;
+  transportista: TransportistaSalida;
+  guia: string | null;
+  tieneFotoGuia: boolean;
+  destino: DestinoSalida;
+  pesoTotalKg: number | null;
+  cliente: { id: string; nombre: string; codigo: string };
+  paquetes: Array<{ tracking: string; pesoKg: number | null }>;
+}
+
+export interface ReporteSalidas {
+  tipo: 'salidas';
+  generadoEn: string;
+  periodo: { desde: string | null; hasta: string | null };
+  resumen: {
+    totalEnvios: number;
+    totalPaquetes: number;
+    pesoTotalKg: number;
+    porTransportista: Record<TransportistaSalida, number>;
+    enRuta: number;
+    entregados: number;
+  };
+  salidas: SalidaVista[];
+}
+
+export type ReporteGenerado = ReporteInventario | ReportePrealertasPendientes | ReporteEstadoCuenta | ReporteSalidas;
 
 export interface ClienteFiltroVista {
   id: string;

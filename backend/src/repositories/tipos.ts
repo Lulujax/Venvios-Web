@@ -231,6 +231,7 @@ export interface EnvioRepository {
   moverPaquetes(paqueteIds: string[], nuevoEnvioId: string, origenes?: string[]): Promise<void>;
   agregarEvento(evento: Omit<Evento, 'id' | 'creadoEn'>): Promise<Evento>;
   eventosDe(envioId: string): Promise<Evento[]>;
+  ultimaFechaDeEvento(envioIds: string[], tipo: string): Promise<Map<string, Date>>;
 }
 
 export interface PagoRepository {

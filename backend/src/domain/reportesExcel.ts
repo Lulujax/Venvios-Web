@@ -1,4 +1,5 @@
 import { aExcel, fechaExcel, type CeldaExcel } from './excel';
+import { DESFASE_CUCUTA_HORAS } from './reportes';
 import type {
   OrigenPaqueteEstado,
   PrealertaOrigenVista,
@@ -6,6 +7,7 @@ import type {
   ReporteGenerado,
   ReporteInventario,
   ReportePrealertasPendientes,
+  ReporteSalidas,
 } from './reportes';
 
 function textoOrigen(estado: OrigenPaqueteEstado, origen: PrealertaOrigenVista | null): string {
@@ -168,8 +170,62 @@ export async function aExcelEstadoCuenta(reporte: ReporteEstadoCuenta): Promise<
   return aExcel('Estado de cuenta', encabezados, filas);
 }
 
+const MS_POR_HORA = 3_600_000;
+
+export function fechaExcelCucuta(iso: string | null): string {
+  if (!iso) return '';
+  const fecha = new Date(iso);
+  if (Number.isNaN(fecha.getTime())) return '';
+  return new Date(fecha.getTime() - DESFASE_CUCUTA_HORAS * MS_POR_HORA).toISOString().slice(0, 16).replace('T', ' ');
+}
+
+const NOMBRE_TRANSPORTISTA = { MRW: 'MRW', ZOOM: 'Zoom' } as const;
+
+export async function aExcelSalidas(reporte: ReporteSalidas): Promise<Buffer> {
+  const encabezados = [
+    'Salida (hora Cúcuta)',
+    'Envío',
+    'Cliente',
+    'Casillero',
+    'Transportista',
+    'Guía',
+    'Agencia destino',
+    'Ciudad destino',
+    'Estado destino',
+    'Estado actual',
+    'Paquetes del envío',
+    'Peso envío (kg)',
+    'Tracking',
+    'Peso paquete (kg)',
+  ];
+  const filas: CeldaExcel[][] = [];
+  for (const salida of reporte.salidas) {
+    const guia = salida.guia ?? (salida.tieneFotoGuia ? 'Ver foto de la guía' : '');
+    for (const paquete of salida.paquetes) {
+      filas.push([
+        fechaExcelCucuta(salida.despachadoEn),
+        numeroConsolidacion(salida.numero),
+        salida.cliente.nombre,
+        salida.cliente.codigo,
+        NOMBRE_TRANSPORTISTA[salida.transportista],
+        guia,
+        salida.destino.agencia ?? '',
+        salida.destino.ciudad ?? '',
+        salida.destino.estado ?? '',
+        salida.etiquetaEtapa,
+        salida.paquetes.length,
+        kgExcel(salida.pesoTotalKg),
+        paquete.tracking,
+        kgExcel(paquete.pesoKg),
+      ]);
+    }
+  }
+  return aExcel('Salidas a Venezuela', encabezados, filas);
+}
+
 export async function aExcelReporte(reporte: ReporteGenerado): Promise<Buffer> {
   if (reporte.tipo === 'inventario') return aExcelInventario(reporte);
   if (reporte.tipo === 'prealertas-pendientes') return aExcelPrealertasPendientes(reporte);
+  if (reporte.tipo === 'salidas') return aExcelSalidas(reporte);
   return aExcelEstadoCuenta(reporte);
 }

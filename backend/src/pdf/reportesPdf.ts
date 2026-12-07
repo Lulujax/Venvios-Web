@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import { textoDestino } from '../domain/reportes';
 import type {
   ConsolidadoEstadoCuenta,
   OrigenPaqueteEstado,
@@ -8,6 +9,8 @@ import type {
   ReporteGenerado,
   ReporteInventario,
   ReportePrealertasPendientes,
+  ReporteSalidas,
+  SalidaVista,
 } from '../domain/reportes';
 
 const MARGEN = 40;
@@ -54,6 +57,7 @@ const TITULO_REPORTE: Record<ReporteGenerado['tipo'], string> = {
   inventario: 'Inventario de bodega',
   'prealertas-pendientes': 'Prealertas pendientes',
   'estado-de-cuenta': 'Estado de cuenta de cliente',
+  salidas: 'Salidas a Venezuela',
 };
 
 const COLUMNAS_INVENTARIO: Columna[] = [
@@ -93,7 +97,17 @@ const COLUMNAS_CONSOLIDADO_CLIENTE: Columna[] = [
   { titulo: 'En bodega', ancho: 58 },
 ];
 
-export const COLUMNAS_PDF = [COLUMNAS_INVENTARIO, COLUMNAS_PREALERTAS, COLUMNAS_BODEGA_CLIENTE, COLUMNAS_CONSOLIDADO_CLIENTE];
+const COLUMNAS_SALIDAS: Columna[] = [
+  { titulo: 'Hora', ancho: 36 },
+  { titulo: 'Envío', ancho: 54 },
+  { titulo: 'Cliente', ancho: 98 },
+  { titulo: 'Transportista', ancho: 80 },
+  { titulo: 'Destino', ancho: 105 },
+  { titulo: 'Trackings', ancho: 98 },
+  { titulo: 'Peso', ancho: 44 },
+];
+
+export const COLUMNAS_PDF = [COLUMNAS_INVENTARIO, COLUMNAS_PREALERTAS, COLUMNAS_BODEGA_CLIENTE, COLUMNAS_CONSOLIDADO_CLIENTE, COLUMNAS_SALIDAS];
 
 function partesCucuta(iso: string | null): { dd: string; mm: string; yyyy: string; yy: string; hh: string; mi: string } | null {
   if (!iso) return null;
@@ -475,6 +489,74 @@ function dibujarEstadoCuenta(doc: PDFKit.PDFDocument, reporte: ReporteEstadoCuen
   }
 }
 
+const NOMBRE_TRANSPORTISTA_PDF = { MRW: 'MRW', ZOOM: 'Zoom' } as const;
+
+function diaCucuta(iso: string): string {
+  const p = partesCucuta(iso);
+  return p ? `${p.dd}/${p.mm}/${p.yyyy}` : '—';
+}
+
+function horaCucuta(iso: string): string {
+  const p = partesCucuta(iso);
+  return p ? `${p.hh}:${p.mi}` : '—';
+}
+
+function agruparSalidasPorDia(salidas: SalidaVista[]): Array<{ dia: string; salidas: SalidaVista[] }> {
+  const grupos: Array<{ dia: string; salidas: SalidaVista[] }> = [];
+  for (const salida of salidas) {
+    const dia = diaCucuta(salida.despachadoEn);
+    const ultimo = grupos[grupos.length - 1];
+    if (ultimo && ultimo.dia === dia) ultimo.salidas.push(salida);
+    else grupos.push({ dia, salidas: [salida] });
+  }
+  return grupos;
+}
+
+function celdasSalida(salida: SalidaVista): string[] {
+  const guia = salida.guia ? `Guía ${salida.guia}` : salida.tieneFotoGuia ? 'Guía en foto' : 'Sin guía';
+  return [
+    horaCucuta(salida.despachadoEn),
+    `${String(salida.numero).padStart(6, '0')}\n${salida.etiquetaEtapa}`,
+    `${salida.cliente.nombre}\n${salida.cliente.codigo}`,
+    `${NOMBRE_TRANSPORTISTA_PDF[salida.transportista]}\n${guia}`,
+    textoDestino(salida.destino),
+    salida.paquetes.map((p) => p.tracking).join(', '),
+    `${salida.paquetes.length} paq.\n${formatearKg(salida.pesoTotalKg)}`,
+  ];
+}
+
+function dibujarSalidas(doc: PDFKit.PDFDocument, reporte: ReporteSalidas) {
+  const { resumen } = reporte;
+  dibujarFilaTarjetas(doc, [
+    { etiqueta: 'Envíos que salieron', valor: String(resumen.totalEnvios) },
+    { etiqueta: 'Paquetes', valor: String(resumen.totalPaquetes) },
+    { etiqueta: 'Peso total', valor: `${resumen.pesoTotalKg.toFixed(2)} kg` },
+  ]);
+  dibujarFilaTarjetas(doc, [
+    { etiqueta: 'Por MRW', valor: String(resumen.porTransportista.MRW) },
+    { etiqueta: 'Por Zoom', valor: String(resumen.porTransportista.ZOOM) },
+    { etiqueta: 'En ruta', valor: String(resumen.enRuta) },
+    { etiqueta: 'Entregados', valor: String(resumen.entregados), acento: resumen.entregados > 0 },
+  ]);
+  doc.y += 4;
+
+  if (reporte.salidas.length === 0) {
+    dibujarNotaSinResultados(doc, 'Sin resultados: no salieron envíos a Venezuela con los filtros aplicados.');
+    return;
+  }
+
+  for (const grupo of agruparSalidasPorDia(reporte.salidas)) {
+    asegurarEspacio(doc, 60, TITULO_REPORTE.salidas);
+    const paquetes = grupo.salidas.reduce((suma, s) => suma + s.paquetes.length, 0);
+    dibujarBandaGrupo(doc, `Salidas del ${grupo.dia}`, `${grupo.salidas.length} envío(s) · ${paquetes} paquete(s) · hora Cúcuta`);
+    dibujarEncabezadoTabla(doc, COLUMNAS_SALIDAS);
+    dibujarFilas(doc, COLUMNAS_SALIDAS, grupo.salidas, TITULO_REPORTE.salidas, celdasSalida, (_salida, columna) =>
+      columna === 1 ? { fuente: 'Helvetica-Bold', color: COLOR.marino } : ESTILO_NORMAL,
+    );
+    doc.y += 10;
+  }
+}
+
 function dibujarPiePagina(doc: PDFKit.PDFDocument) {
   const rango = doc.bufferedPageRange();
   for (let i = rango.start; i < rango.start + rango.count; i++) {
@@ -499,6 +581,7 @@ export function generarPdfReporte(reporte: ReporteGenerado, filtrosTexto = ''): 
     dibujarBandaMarca(doc, reporte, filtrosTexto);
     if (reporte.tipo === 'inventario') dibujarInventario(doc, reporte);
     else if (reporte.tipo === 'prealertas-pendientes') dibujarPrealertasPendientes(doc, reporte);
+    else if (reporte.tipo === 'salidas') dibujarSalidas(doc, reporte);
     else dibujarEstadoCuenta(doc, reporte);
 
     dibujarPiePagina(doc);

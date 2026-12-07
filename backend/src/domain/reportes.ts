@@ -8,7 +8,7 @@ import {
 } from './estados';
 import { AppError } from '../utils/errors';
 
-export const TIPOS_REPORTE = ['inventario', 'prealertas-pendientes', 'estado-de-cuenta'] as const;
+export const TIPOS_REPORTE = ['inventario', 'prealertas-pendientes', 'estado-de-cuenta', 'salidas'] as const;
 export type TipoReporte = (typeof TIPOS_REPORTE)[number];
 
 export const ETAPAS_PAQUETE = [
@@ -40,6 +40,7 @@ export const ETIQUETAS_ETAPA: Record<EtapaPaquete, string> = {
 
 const MS_POR_DIA = 86_400_000;
 const PATRON_FECHA_ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
+export const DESFASE_CUCUTA_HORAS = 5;
 
 export interface EntradaEtapaPaquete {
   paqueteEstado: 'ESPERADO' | 'RECIBIDO';
@@ -100,8 +101,8 @@ export function validarPeriodo(periodo: PeriodoFiltro = {}): PeriodoNormalizado 
   return {
     desde: desdeLimpio,
     hasta: hastaLimpio,
-    desdeMs: desdePartes ? Date.UTC(desdePartes.anio, desdePartes.mes - 1, desdePartes.dia, 0, 0, 0, 0) : null,
-    hastaMs: hastaPartes ? Date.UTC(hastaPartes.anio, hastaPartes.mes - 1, hastaPartes.dia, 23, 59, 59, 999) : null,
+    desdeMs: desdePartes ? Date.UTC(desdePartes.anio, desdePartes.mes - 1, desdePartes.dia, DESFASE_CUCUTA_HORAS, 0, 0, 0) : null,
+    hastaMs: hastaPartes ? Date.UTC(hastaPartes.anio, hastaPartes.mes - 1, hastaPartes.dia + 1, DESFASE_CUCUTA_HORAS, 0, 0, 0) - 1 : null,
   };
 }
 
@@ -676,4 +677,154 @@ export function armarEstadoDeCuenta(
   };
 }
 
-export type ReporteGenerado = ReporteInventario | ReportePrealertasPendientes | ReporteEstadoCuenta;
+export const TRANSPORTISTAS_SALIDA = ['MRW', 'ZOOM'] as const;
+export type TransportistaSalida = (typeof TRANSPORTISTAS_SALIDA)[number];
+
+export const ETAPAS_SALIDA = ['EN_RUTA', 'ENTREGADO'] as const;
+export type EtapaSalida = (typeof ETAPAS_SALIDA)[number];
+
+export interface DestinoSalida {
+  agencia: string | null;
+  ciudad: string | null;
+  estado: string | null;
+}
+
+export interface EnvioSalidaFuente {
+  envioId: string;
+  numero: number;
+  envioTipo: TipoEnvio;
+  envioEstado: EstadoEnvio;
+  transportista: TransportistaSalida;
+  guia: string | null;
+  tieneFotoGuia: boolean;
+  despachadoEn: Date | string | null;
+  pesoTotalKg: number | null;
+  destino: DestinoSalida;
+  cliente: ClienteReporte;
+  paquetes: Array<{ tracking: string; pesoKg: number | null }>;
+}
+
+export interface FiltroSalidas {
+  clienteId?: string;
+  transportista?: TransportistaSalida;
+  estadoSalida?: EtapaSalida;
+  desde?: string;
+  hasta?: string;
+}
+
+export interface SalidaVista {
+  envioId: string;
+  numero: number;
+  etapa: EtapaSalida;
+  etiquetaEtapa: string;
+  despachadoEn: string;
+  transportista: TransportistaSalida;
+  guia: string | null;
+  tieneFotoGuia: boolean;
+  destino: DestinoSalida;
+  pesoTotalKg: number | null;
+  cliente: { id: string; nombre: string; codigo: string };
+  paquetes: Array<{ tracking: string; pesoKg: number | null }>;
+}
+
+export interface ResumenSalidas {
+  totalEnvios: number;
+  totalPaquetes: number;
+  pesoTotalKg: number;
+  porTransportista: Record<TransportistaSalida, number>;
+  enRuta: number;
+  entregados: number;
+}
+
+export interface ReporteSalidas {
+  tipo: 'salidas';
+  generadoEn: string;
+  periodo: { desde: string | null; hasta: string | null };
+  resumen: ResumenSalidas;
+  salidas: SalidaVista[];
+}
+
+function etapaDeSalida(fuente: EnvioSalidaFuente): EtapaSalida | null {
+  if (fuente.envioTipo !== 'CONSOLIDADO') return null;
+  if (fuente.envioEstado === 'DESPACHADO') return 'EN_RUTA';
+  if (fuente.envioEstado === 'CERRADO') return 'ENTREGADO';
+  return null;
+}
+
+function pesoDeSalida(fuente: EnvioSalidaFuente): number | null {
+  if (fuente.pesoTotalKg !== null) return redondearKg(fuente.pesoTotalKg);
+  const conPeso = fuente.paquetes.filter((p) => p.pesoKg !== null);
+  if (conPeso.length === 0) return null;
+  return redondearKg(conPeso.reduce((suma, p) => suma + (p.pesoKg ?? 0), 0));
+}
+
+function limpiarDestino(destino: DestinoSalida): DestinoSalida {
+  const limpiar = (valor: string | null) => (valor && valor.trim() ? valor.trim() : null);
+  return { agencia: limpiar(destino.agencia), ciudad: limpiar(destino.ciudad), estado: limpiar(destino.estado) };
+}
+
+export function textoDestino(destino: DestinoSalida): string {
+  const lugar = [destino.ciudad, destino.estado].filter(Boolean).join(', ');
+  return [destino.agencia, lugar].filter(Boolean).join(' – ') || 'Sin destino registrado';
+}
+
+export function armarSalidas(fuentes: EnvioSalidaFuente[], filtro: FiltroSalidas = {}, ahora: Date = new Date()): ReporteSalidas {
+  const periodo = validarPeriodo({ desde: filtro.desde, hasta: filtro.hasta });
+  if (filtro.transportista && !(TRANSPORTISTAS_SALIDA as readonly string[]).includes(filtro.transportista)) {
+    throw AppError.badRequest('Transportista no válido.');
+  }
+  if (filtro.estadoSalida && !(ETAPAS_SALIDA as readonly string[]).includes(filtro.estadoSalida)) {
+    throw AppError.badRequest('Estado de salida no válido.');
+  }
+  const salidas: SalidaVista[] = [];
+  const porTransportista: Record<TransportistaSalida, number> = { MRW: 0, ZOOM: 0 };
+  let totalPaquetes = 0;
+  let pesoTotalKg = 0;
+  let enRuta = 0;
+  let entregados = 0;
+
+  for (const fuente of fuentes) {
+    const etapa = etapaDeSalida(fuente);
+    if (!etapa || fuente.cliente.sinDueno) continue;
+    if (filtro.clienteId && fuente.cliente.id !== filtro.clienteId) continue;
+    if (filtro.transportista && fuente.transportista !== filtro.transportista) continue;
+    if (filtro.estadoSalida && etapa !== filtro.estadoSalida) continue;
+    const despachadoEn = aIso(fuente.despachadoEn);
+    if (!despachadoEn || !estaEnPeriodo(despachadoEn, periodo)) continue;
+
+    const peso = pesoDeSalida(fuente);
+    salidas.push({
+      envioId: fuente.envioId,
+      numero: fuente.numero,
+      etapa,
+      etiquetaEtapa: ETIQUETAS_ETAPA[etapa],
+      despachadoEn,
+      transportista: fuente.transportista,
+      guia: fuente.guia?.trim() || null,
+      tieneFotoGuia: Boolean(fuente.tieneFotoGuia),
+      destino: limpiarDestino(fuente.destino),
+      pesoTotalKg: peso,
+      cliente: { id: fuente.cliente.id, nombre: fuente.cliente.nombre, codigo: fuente.cliente.codigo },
+      paquetes: [...fuente.paquetes].sort((a, b) => a.tracking.localeCompare(b.tracking)),
+    });
+    porTransportista[fuente.transportista] += 1;
+    totalPaquetes += fuente.paquetes.length;
+    pesoTotalKg = redondearKg(pesoTotalKg + (peso ?? 0));
+    if (etapa === 'ENTREGADO') entregados += 1;
+    else enRuta += 1;
+  }
+
+  salidas.sort((a, b) => b.despachadoEn.localeCompare(a.despachadoEn) || b.numero - a.numero);
+  const resumen: ResumenSalidas = { totalEnvios: salidas.length, totalPaquetes, pesoTotalKg, porTransportista, enRuta, entregados };
+  if (resumen.enRuta + resumen.entregados !== resumen.totalEnvios) throw new Error('El resumen de salidas no cuadra con la lista.');
+
+  return {
+    tipo: 'salidas',
+    generadoEn: ahora.toISOString(),
+    periodo: { desde: periodo.desde, hasta: periodo.hasta },
+    resumen,
+    salidas,
+  };
+}
+
+export type ReporteGenerado = ReporteInventario | ReportePrealertasPendientes | ReporteEstadoCuenta | ReporteSalidas;

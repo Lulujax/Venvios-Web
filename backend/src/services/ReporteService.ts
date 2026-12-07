@@ -1,14 +1,20 @@
 import { esPrealertaReal, type EstadoEnvio } from '../domain/estados';
 import {
   ETAPAS_INVENTARIO,
+  ETAPAS_SALIDA,
   ETIQUETAS_ETAPA,
   TIPOS_REPORTE,
+  TRANSPORTISTAS_SALIDA,
   armarEstadoDeCuenta,
   armarInventario,
   armarPrealertasPendientes,
+  armarSalidas,
   validarPeriodo,
   type ClienteReporte,
+  type EnvioSalidaFuente,
   type EtapaInventario,
+  type EtapaSalida,
+  type TransportistaSalida,
   type PaqueteDeOrigen,
   type PaqueteFuente,
   type PaqueteSinOrigenFuente,
@@ -28,6 +34,8 @@ export interface ConsultaReporte {
   etapa?: EtapaInventario;
   minDias?: number;
   soloSinAvisar?: boolean;
+  transportista?: TransportistaSalida;
+  estadoSalida?: EtapaSalida;
   desde?: string;
   hasta?: string;
 }
@@ -54,6 +62,10 @@ const ESTADOS_FISICOS_BODEGA: EstadoEnvio[] = [
 ];
 
 const ESTADOS_ACTIVOS_PREALERTAS: EstadoEnvio[] = ['PREALERTADO', 'RECIBIDO_PARCIAL'];
+
+const ESTADOS_SALIDA: EstadoEnvio[] = ['DESPACHADO', 'CERRADO'];
+
+const NOMBRE_TRANSPORTISTA: Record<TransportistaSalida, string> = { MRW: 'MRW', ZOOM: 'Zoom' };
 
 const ESTADOS_SIN_ORIGEN: EstadoEnvio[] = [
   'RECIBIDO_PARCIAL',
@@ -100,6 +112,12 @@ export class ReporteService {
     if (consulta.minDias !== undefined && (!Number.isInteger(consulta.minDias) || consulta.minDias < 1)) {
       throw AppError.badRequest('Los días mínimos en bodega deben ser un entero positivo.');
     }
+    if (consulta.transportista !== undefined && !(TRANSPORTISTAS_SALIDA as readonly string[]).includes(consulta.transportista)) {
+      throw AppError.badRequest('Transportista no válido.');
+    }
+    if (consulta.estadoSalida !== undefined && !(ETAPAS_SALIDA as readonly string[]).includes(consulta.estadoSalida)) {
+      throw AppError.badRequest('Estado de salida no válido.');
+    }
     if (tipo === 'estado-de-cuenta' && !consulta.clienteId) {
       throw AppError.badRequest('Elige un cliente para generar el estado de cuenta.', 'CLIENTE_REQUERIDO');
     }
@@ -114,6 +132,10 @@ export class ReporteService {
       if (consulta.etapa) partes.push(`Etapa: ${ETIQUETAS_ETAPA[consulta.etapa]}`);
       if (consulta.minDias) partes.push(`${consulta.minDias} días o más en bodega`);
       if (consulta.soloSinAvisar) partes.push('Solo sin avisar');
+    }
+    if (tipo === 'salidas') {
+      if (consulta.transportista) partes.push(`Transportista: ${NOMBRE_TRANSPORTISTA[consulta.transportista]}`);
+      if (consulta.estadoSalida) partes.push(`Estado: ${ETIQUETAS_ETAPA[consulta.estadoSalida]}`);
     }
     return partes.join(' · ');
   }
@@ -292,6 +314,49 @@ export class ReporteService {
     return armarEstadoDeCuenta(clienteReporte, prealertas, fuentes, { desde: consulta.desde, hasta: consulta.hasta }, ahora);
   }
 
+  private async fechasDeSalida(envios: Envio[]): Promise<Map<string, Date>> {
+    const ids = envios.map((e) => e.id);
+    const fechas = await this.repos.envios.ultimaFechaDeEvento(ids, 'DESPACHO');
+    const sinEvento = envios.filter((e) => !fechas.has(e.id));
+    if (sinEvento.length === 0) return fechas;
+    logger.warn('Envíos despachados sin evento de despacho, se usa el hito En ruta', { cantidad: sinEvento.length });
+    const hitos = await this.repos.hitos.dePaquetes(sinEvento.flatMap((e) => e.paquetes.map((p) => p.id)));
+    for (const envio of sinEvento) {
+      const enRuta = envio.paquetes
+        .flatMap((p) => hitos.get(p.id) ?? [])
+        .filter((h) => h.tipo === 'EN_RUTA')
+        .map((h) => h.creadoEn.getTime());
+      fechas.set(envio.id, enRuta.length > 0 ? new Date(Math.max(...enRuta)) : envio.actualizadoEn);
+    }
+    return fechas;
+  }
+
+  private async generarSalidas(consulta: ConsultaReporte, ahora: Date) {
+    const envios = (await this.repos.envios.listar({ clienteId: consulta.clienteId, estados: ESTADOS_SALIDA })).filter((e) => e.tipo === 'CONSOLIDADO');
+    const [clientes, fechas] = await Promise.all([this.mapaClientes(envios.map((e) => e.clienteId)), this.fechasDeSalida(envios)]);
+    const fuentes: EnvioSalidaFuente[] = [];
+    for (const envio of envios) {
+      const cliente = clientes.get(envio.clienteId);
+      if (!cliente) continue;
+      fuentes.push({
+        envioId: envio.id,
+        numero: envio.numero,
+        envioTipo: envio.tipo,
+        envioEstado: envio.estado,
+        transportista: envio.transportista,
+        guia: envio.guiaVenezolana,
+        tieneFotoGuia: Boolean(envio.guiaFotoPath),
+        despachadoEn: fechas.get(envio.id) ?? null,
+        pesoTotalKg: envio.pesoTotalCentesimas === null ? null : envio.pesoTotalCentesimas / 100,
+        destino: { agencia: envio.entrega.agencia, ciudad: envio.entrega.ciudad, estado: envio.entrega.estado },
+        cliente,
+        paquetes: envio.paquetes.map((p) => ({ tracking: p.trackingTexto, pesoKg: p.pesoCentesimas === null ? null : p.pesoCentesimas / 100 })),
+      });
+    }
+    logger.info('Armando reporte de salidas', { envios: fuentes.length });
+    return armarSalidas(fuentes, consulta, ahora);
+  }
+
   private nombreBaseArchivo(tipo: TipoReporte, clienteFiltro: ClienteFiltroVista | null, ahora: Date): string {
     const fecha = ahora.toISOString().slice(0, 10);
     if (tipo === 'estado-de-cuenta') {
@@ -311,6 +376,7 @@ export class ReporteService {
     let reporte: ReporteGenerado;
     if (tipo === 'inventario') reporte = await this.generarInventario(consulta, ahora);
     else if (tipo === 'prealertas-pendientes') reporte = await this.generarPrealertasPendientes(consulta, ahora);
+    else if (tipo === 'salidas') reporte = await this.generarSalidas(consulta, ahora);
     else reporte = await this.generarEstadoCuenta(clienteFiltro!, consulta, ahora);
 
     const filtrosTexto = this.textoFiltros(tipo, consulta, clienteFiltro);

@@ -5,6 +5,7 @@ El cliente necesita sacar reportes que respondan preguntas concretas de la bodeg
 - De una prealerta: cuántos paquetes tenía, cuántos llegaron y cuáles faltan.
 - De un cliente: cuánto le falta por llegar, cuánto tiene en bodega, cuánto está consolidado esperando pago o despacho, y cuánto ya salió.
 - De la bodega completa: qué hay físicamente, qué está sin dueño, sin avisar o lleva muchos días.
+- De lo que ya salió: qué se despachó a Venezuela hoy, esta semana o este mes, en general o de un cliente.
 
 La primera versión (una lista de paquetes con filtros encima) resultó vaga: no mostraba la prealerta, ni la etapa de cada paquete, ni cuántos llegaron de cuántos. Además, al consolidar, el paquete se muda de su prealerta y hoy no queda guardado de dónde vino, así que la prealerta "olvida" lo que ya llegó.
 
@@ -30,7 +31,7 @@ Los paquetes descartados o de envíos cancelados no aparecen en ningún reporte.
 
 ### Pantalla
 - RF-1: EL SISTEMA mostrará en Bodega un solo botón "Generar reporte" que lleva a una pantalla propia, con un botón para volver a Bodega.
-- RF-2: EL SISTEMA pedirá primero el tipo de reporte entre tres opciones (Inventario de bodega, Prealertas pendientes, Estado de cuenta de un cliente), cada una con una frase corta de qué responde; después mostrará solo los filtros que aplican a ese tipo, y al final los botones de PDF y Excel.
+- RF-2: EL SISTEMA pedirá primero el tipo de reporte entre cuatro opciones (Inventario de bodega, Prealertas pendientes, Estado de cuenta de un cliente, Salidas a Venezuela), cada una con una frase corta de qué responde; después mostrará solo los filtros que aplican a ese tipo, y al final los botones de PDF y Excel.
 - RF-3: EL SISTEMA mostrará antes de descargar un resumen de lo que saldrá en el reporte (los mismos totales que trae el resumen del PDF), para que el operador vea si es lo que quiere.
 - RF-4: EL SISTEMA mostrará cada filtro activo como una pastilla con su propia opción de quitarlo, más un "Limpiar todo" cuando haya al menos uno. Tipo de reporte y filtros quedan en la dirección web, así que no se pierden al recargar.
 - RF-5: EL SISTEMA permitirá elegir el cliente con el buscador de clientes que ya usa el panel (nombre, casillero, correo o cédula).
@@ -56,17 +57,25 @@ Los paquetes descartados o de envíos cancelados no aparecen en ningún reporte.
 - RF-17: SI se elige un periodo (RF-24), ENTONCES EL SISTEMA mostrará los paquetes entregados dentro de ese rango; SI no se elige periodo, ENTONCES EL SISTEMA no mostrará entregados. EL SISTEMA indicará en pantalla y en el PDF que el historial completo está en Envíos, y la pantalla incluirá el enlace a Envíos filtrado por ese cliente.
 
 ### Descarga
-- RF-18: EL SISTEMA generará los tres reportes en PDF (con la marca, resumen arriba y detalle agrupado) y en Excel (.xlsx, una fila por paquete con las mismas columnas que el detalle), al momento y sin guardarlos en el servidor. El Excel tendrá encabezado con el color de la marca, texto en negrita, fila de encabezado fija, columnas con ancho ajustado, filas alternadas para leer mejor y los números/fechas con formato claro.
-- RF-19: EL SISTEMA nombrará los archivos descargados como `inventario-AAAA-MM-DD`, `prealertas-pendientes-AAAA-MM-DD` y `estado-de-cuenta-CASILLERO-AAAA-MM-DD`, con su extensión (`.pdf` o `.xlsx`).
+- RF-18: EL SISTEMA generará los cuatro reportes en PDF (con la marca, resumen arriba y detalle agrupado) y en Excel (.xlsx, una fila por paquete con las mismas columnas que el detalle), al momento y sin guardarlos en el servidor. El Excel tendrá encabezado con el color de la marca, texto en negrita, fila de encabezado fija, columnas con ancho ajustado, filas alternadas para leer mejor y los números/fechas con formato claro.
+- RF-19: EL SISTEMA nombrará los archivos descargados como `inventario-AAAA-MM-DD`, `prealertas-pendientes-AAAA-MM-DD`, `estado-de-cuenta-CASILLERO-AAAA-MM-DD` y `salidas-AAAA-MM-DD`, con su extensión (`.pdf` o `.xlsx`).
 - RF-20: SI ningún paquete cumple los filtros, ENTONCES EL SISTEMA generará igual el archivo, con el resumen en cero y un aviso de "sin resultados".
 - RF-21: SI la descarga falla (por ejemplo, la sesión venció), ENTONCES EL SISTEMA mostrará un mensaje claro en la pantalla en vez de no hacer nada.
 - RF-22: EL SISTEMA solo permitirá ver o descargar reportes a una sesión de personal (operador o administrador).
-- RF-23: EL SISTEMA excluirá de todos los reportes los datos sensibles del cliente (cédula, teléfono, dirección y datos de entrega), mostrando únicamente nombre y casillero.
+- RF-23: EL SISTEMA excluirá de todos los reportes los datos sensibles del cliente (cédula, teléfono, dirección y datos de entrega), mostrando únicamente nombre y casillero. Única excepción: el reporte de Salidas a Venezuela muestra la agencia, la ciudad y el estado de destino (RF-30), nunca el nombre, la cédula ni el teléfono de quien recibe.
 
 ### Periodo
-- RF-24: EL SISTEMA permitirá elegir un periodo en los tres reportes con un campo "Desde" y otro "Hasta", y atajos de un clic: últimos 30 días, 60 días y 90 días (que llenan "Desde" y "Hasta" solos y se pueden ajustar a mano). Sin periodo elegido, el reporte no recorta por fecha.
-- RF-25: EL SISTEMA aplicará el periodo según el reporte: en Inventario, a la fecha en que el paquete llegó a la bodega; en Prealertas pendientes, a la fecha en que se avisó la prealerta; en Estado de cuenta, a la fecha de aviso para "Por llegar" y prealertas, a la fecha de llegada para "En bodega" y consolidados, y a la fecha de entrega para "Entregado".
+- RF-24: EL SISTEMA permitirá elegir un periodo en los cuatro reportes con un campo "Desde" y otro "Hasta" (el calendario propio del teléfono o del navegador), y atajos de un clic: Hoy, Ayer, Esta semana (del lunes hasta hoy), Este mes (del día 1 hasta hoy), Mes pasado (del primero al último día del mes anterior), últimos 30 días, 60 días y 90 días. Los atajos llenan "Desde" y "Hasta" solos, se pueden ajustar a mano y el atajo elegido se ve marcado. Sin periodo elegido, el reporte no recorta por fecha, salvo en Salidas a Venezuela (RF-31).
+- RF-25: EL SISTEMA aplicará el periodo según el reporte: en Inventario, a la fecha en que el paquete llegó a la bodega; en Prealertas pendientes, a la fecha en que se avisó la prealerta; en Estado de cuenta, a la fecha de aviso para "Por llegar" y prealertas, a la fecha de llegada para "En bodega" y consolidados, y a la fecha de entrega para "Entregado"; en Salidas a Venezuela, a la fecha en que el envío se despachó.
 - RF-26: SI "Desde" es posterior a "Hasta", ENTONCES EL SISTEMA mostrará un aviso claro y no permitirá descargar hasta corregirlo. El periodo aparecerá como pastilla de filtro activo y dentro del PDF, junto a los filtros aplicados.
+
+### Salidas a Venezuela
+- RF-27: EL SISTEMA listará los envíos despachados a Venezuela dentro del periodo, del más reciente al más antiguo; por cada envío: fecha y hora de salida, número de envío, cliente (nombre y casillero), transportista, guía, cantidad de paquetes con sus trackings, peso total y estado actual (En ruta o Entregado).
+- RF-28: EL SISTEMA mostrará arriba un resumen con cuántos envíos salieron, cuántos paquetes llevaban, el peso total, cuántos fueron por MRW y cuántos por Zoom, y cuántos ya están entregados.
+- RF-29: EL SISTEMA permitirá filtrar este reporte por cliente (sin cliente es el reporte general de toda la oficina), por transportista y por estado actual (En ruta o Entregado).
+- RF-30: EL SISTEMA mostrará por cada envío la agencia, la ciudad y el estado de destino en Venezuela.
+- RF-31: CUANDO se elija este reporte sin periodo, EL SISTEMA llenará solo el periodo con el atajo "Hoy".
+- RF-32: EL SISTEMA tomará como fecha de salida el momento en que el personal marcó el envío como despachado; los envíos despachados antes de este cambio también aparecen con su fecha real.
 
 ## Cómo sé que está listo
 - En Bodega veo un solo botón "Generar reporte"; me lleva a la pantalla de reportes y "Volver a bodega" me regresa.
@@ -79,7 +88,9 @@ Los paquetes descartados o de envíos cancelados no aparecen en ningún reporte.
 - Descargo cada tipo en PDF y Excel: los nombres de archivo siguen el formato acordado, el PDF cabe en una sola hoja cuando hay pocos datos y el Excel se ve con encabezado de marca, columnas legibles y filas alternadas.
 - Con filtros que no encuentran nada, el archivo se genera con el aviso de "sin resultados".
 - Con la sesión vencida, la pantalla muestra el error en vez de no hacer nada; sin sesión de personal, las rutas responden "no autorizado".
-- Ningún PDF ni Excel trae cédula, teléfono ni dirección.
+- Ningún PDF ni Excel trae cédula, teléfono ni dirección; el de Salidas solo agrega agencia, ciudad y estado de destino.
+- Elijo "Salidas a Venezuela": se marca "Hoy" solo y veo lo que salió hoy con su transportista, guía y destino. Pulso "Esta semana" y veo desde el lunes; "Este mes" desde el día 1; "Mes pasado" el mes anterior completo. Con un cliente elegido solo veo sus salidas; con transportista "Zoom" solo las de Zoom. El resumen cuadra con la lista.
+- Los atajos Hoy, Ayer, Esta semana, Este mes y Mes pasado también funcionan en los otros tres reportes.
 - Las pruebas automáticas del proyecto pasan.
 
 ## Fuera de alcance

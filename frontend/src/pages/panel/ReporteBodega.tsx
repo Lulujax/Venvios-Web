@@ -6,16 +6,21 @@ import { Alerta, Cargando, ErrorCarga } from '../../components/ui';
 import { ambitoActual, CABECERA_AMBITO } from '../../lib/ambito';
 import { api, mensajeDeError } from '../../lib/api';
 import { formatearFecha, formatearKg } from '../../lib/formato';
+import { ATAJOS_PERIODO, atajoDeRango, fechaLocal, rangoDeAtajo, type AtajoPeriodo } from '../../lib/periodo';
 import type {
   ClienteFiltroVista,
+  DestinoSalida,
   EtapaInventario,
+  EtapaSalida,
   OrigenPaqueteEstado,
   PrealertaOrigenVista,
   ReporteEstadoCuenta,
   ReporteInventario,
   ReportePrealertasPendientes,
+  ReporteSalidas,
   RespuestaReporte,
   TipoReporte,
+  TransportistaSalida,
   Usuario,
 } from '../../lib/tipos';
 import { useCarga } from '../../lib/useCarga';
@@ -38,7 +43,16 @@ const TIPOS: Array<{ valor: TipoReporte; titulo: string; pregunta: string }> = [
     titulo: 'Estado de cuenta',
     pregunta: 'Qué le falta por llegar, qué tiene en bodega y qué está consolidado de un cliente.',
   },
+  {
+    valor: 'salidas',
+    titulo: 'Salidas a Venezuela',
+    pregunta: 'Qué envíos salieron de la oficina hoy, esta semana o este mes, en general o de un cliente.',
+  },
 ];
+
+const NOMBRE_TRANSPORTISTA: Record<TransportistaSalida, string> = { MRW: 'MRW', ZOOM: 'Zoom' };
+
+const ETIQUETAS_ESTADO_SALIDA: Record<EtapaSalida, string> = { EN_RUTA: 'En ruta', ENTREGADO: 'Entregado' };
 
 const ETIQUETAS_ETAPA_INVENTARIO: Record<EtapaInventario, string> = {
   EN_BODEGA: 'En bodega',
@@ -47,24 +61,30 @@ const ETIQUETAS_ETAPA_INVENTARIO: Record<EtapaInventario, string> = {
   LISTO_PARA_SALIR: 'Listo para salir',
 };
 
-const ATAJOS_PERIODO = [30, 60, 90] as const;
-
 function esTipoReporte(valor: string | null): valor is TipoReporte {
-  return valor === 'inventario' || valor === 'prealertas-pendientes' || valor === 'estado-de-cuenta';
+  return valor === 'inventario' || valor === 'prealertas-pendientes' || valor === 'estado-de-cuenta' || valor === 'salidas';
+}
+
+function esTransportista(valor: string | null): valor is TransportistaSalida {
+  return valor === 'MRW' || valor === 'ZOOM';
+}
+
+function esEstadoSalida(valor: string | null): valor is EtapaSalida {
+  return valor === 'EN_RUTA' || valor === 'ENTREGADO';
 }
 
 function esEtapaInventario(valor: string | null): valor is EtapaInventario {
   return valor === 'EN_BODEGA' || valor === 'SIN_DUENO' || valor === 'ESPERANDO_PAGO' || valor === 'LISTO_PARA_SALIR';
 }
 
-function fechaUtc(fecha: Date): string {
-  return fecha.toISOString().slice(0, 10);
+function textoDestino(destino: DestinoSalida): string {
+  const lugar = [destino.ciudad, destino.estado].filter(Boolean).join(', ');
+  return [destino.agencia, lugar].filter(Boolean).join(' – ') || 'Sin destino registrado';
 }
 
-function rangoUltimosDias(dias: number, ahora: Date = new Date()): { desde: string; hasta: string } {
-  const hasta = fechaUtc(ahora);
-  const inicio = new Date(ahora.getTime() - dias * 86_400_000);
-  return { desde: fechaUtc(inicio), hasta };
+function textoGuia(guia: string | null, tieneFoto: boolean): string {
+  if (guia) return `Guía ${guia}`;
+  return tieneFoto ? 'Guía en foto' : 'Sin guía';
 }
 
 function nombreDesdeCabecera(cabecera: string | null): string | null {
@@ -309,6 +329,55 @@ function ResumenEstadoCuentaVista({ reporte }: { reporte: ReporteEstadoCuenta })
   );
 }
 
+function ResumenSalidasVista({ reporte }: { reporte: ReporteSalidas }) {
+  const { resumen } = reporte;
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+        <TarjetaResumen etiqueta="Envíos que salieron" valor={resumen.totalEnvios} />
+        <TarjetaResumen etiqueta="Paquetes" valor={resumen.totalPaquetes} />
+        <TarjetaResumen etiqueta="Peso total" valor={formatearKg(resumen.pesoTotalKg)} />
+      </div>
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <TarjetaResumen etiqueta="Por MRW" valor={resumen.porTransportista.MRW} />
+        <TarjetaResumen etiqueta="Por Zoom" valor={resumen.porTransportista.ZOOM} />
+        <TarjetaResumen etiqueta="En ruta" valor={resumen.enRuta} />
+        <TarjetaResumen etiqueta="Entregados" valor={resumen.entregados} acento={resumen.entregados > 0} />
+      </div>
+      {reporte.salidas.length === 0 ? (
+        <Alerta tono="info">Sin resultados: no salieron envíos a Venezuela con los filtros elegidos.</Alerta>
+      ) : (
+        <ul className="space-y-2.5">
+          {reporte.salidas.map((salida) => (
+            <li key={salida.envioId} className="rounded-2xl border border-linea bg-white p-3.5 text-xs">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-marino-900">
+                    {salida.cliente.nombre} <span className="codigo ml-1 text-suave">{salida.cliente.codigo}</span>
+                  </p>
+                  <p className="mt-0.5 text-suave">
+                    Envío {String(salida.numero).padStart(6, '0')} · Salió {formatearFecha(salida.despachadoEn)}
+                  </p>
+                </div>
+                <span className={`insignia ${salida.etapa === 'ENTREGADO' ? 'bg-verde-100 text-verde' : 'bg-marino text-white'}`}>{salida.etiquetaEtapa}</span>
+              </div>
+              <p className="mt-2 font-semibold text-marino">
+                {NOMBRE_TRANSPORTISTA[salida.transportista]} · {textoGuia(salida.guia, salida.tieneFotoGuia)}
+              </p>
+              <p className="mt-0.5 text-suave">Destino: {textoDestino(salida.destino)}</p>
+              <p className="mt-1.5 text-suave">
+                {salida.paquetes.length} {salida.paquetes.length === 1 ? 'paquete' : 'paquetes'}
+                {salida.pesoTotalKg !== null ? ` · ${formatearKg(salida.pesoTotalKg)}` : ''}:{' '}
+                <span className="codigo break-all text-marino-900">{salida.paquetes.map((p) => p.tracking).join(', ')}</span>
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function ReporteBodega() {
   const [params, setParams] = useSearchParams();
   const tipoCrudo = params.get('tipo');
@@ -318,6 +387,10 @@ export default function ReporteBodega() {
   const etapa: EtapaInventario | '' = tipo === 'inventario' && esEtapaInventario(etapaCruda) ? etapaCruda : '';
   const minDias = tipo === 'inventario' ? Number.parseInt(params.get('minDias') ?? '0', 10) || 0 : 0;
   const soloSinAvisar = tipo === 'inventario' && params.get('soloSinAvisar') === '1';
+  const transportistaCrudo = params.get('transportista');
+  const transportista: TransportistaSalida | '' = tipo === 'salidas' && esTransportista(transportistaCrudo) ? transportistaCrudo : '';
+  const estadoSalidaCrudo = params.get('estadoSalida');
+  const estadoSalida: EtapaSalida | '' = tipo === 'salidas' && esEstadoSalida(estadoSalidaCrudo) ? estadoSalidaCrudo : '';
   const desde = params.get('desde') ?? '';
   const hasta = params.get('hasta') ?? '';
 
@@ -326,6 +399,7 @@ export default function ReporteBodega() {
   const [errorReporte, setErrorReporte] = useState<string | null>(null);
 
   const rangoInvertido = Boolean(desde && hasta && desde > hasta);
+  const atajoElegido = atajoDeRango(desde, hasta);
   const faltaClienteObligatorio = tipo === 'estado-de-cuenta' && !clienteId;
 
   const consultaApi = new URLSearchParams();
@@ -334,6 +408,10 @@ export default function ReporteBodega() {
     if (etapa) consultaApi.set('etapa', etapa);
     if (minDias > 0) consultaApi.set('minDias', String(minDias));
     if (soloSinAvisar) consultaApi.set('soloSinAvisar', '1');
+  }
+  if (tipo === 'salidas') {
+    if (transportista) consultaApi.set('transportista', transportista);
+    if (estadoSalida) consultaApi.set('estadoSalida', estadoSalida);
   }
   if (desde) consultaApi.set('desde', desde);
   if (hasta) consultaApi.set('hasta', hasta);
@@ -366,6 +444,14 @@ export default function ReporteBodega() {
         nuevos.delete('minDias');
         nuevos.delete('soloSinAvisar');
       }
+      if (nuevoTipo !== 'salidas') {
+        nuevos.delete('transportista');
+        nuevos.delete('estadoSalida');
+      } else if (!nuevos.get('desde') && !nuevos.get('hasta')) {
+        const hoy = rangoDeAtajo('hoy');
+        nuevos.set('desde', hoy.desde);
+        nuevos.set('hasta', hoy.hasta);
+      }
     });
     setErrorReporte(null);
   }
@@ -383,8 +469,8 @@ export default function ReporteBodega() {
     cambiarParametro('clienteId', elegido ? elegido.id : '');
   }
 
-  function aplicarAtajoDias(dias: number) {
-    const rango = rangoUltimosDias(dias);
+  function aplicarAtajo(atajo: AtajoPeriodo) {
+    const rango = rangoDeAtajo(atajo);
     actualizarUrl((nuevos) => {
       if (!nuevos.get('tipo')) nuevos.set('tipo', tipo);
       nuevos.set('desde', rango.desde);
@@ -417,6 +503,8 @@ export default function ReporteBodega() {
     etapa ? { etiqueta: `Etapa: ${ETIQUETAS_ETAPA_INVENTARIO[etapa]}`, alQuitar: () => cambiarParametro('etapa', '') } : null,
     minDias > 0 ? { etiqueta: `${minDias} días o más`, alQuitar: () => cambiarParametro('minDias', '') } : null,
     soloSinAvisar ? { etiqueta: 'Solo sin avisar', alQuitar: () => cambiarParametro('soloSinAvisar', '') } : null,
+    transportista ? { etiqueta: `Transportista: ${NOMBRE_TRANSPORTISTA[transportista]}`, alQuitar: () => cambiarParametro('transportista', '') } : null,
+    estadoSalida ? { etiqueta: `Estado: ${ETIQUETAS_ESTADO_SALIDA[estadoSalida]}`, alQuitar: () => cambiarParametro('estadoSalida', '') } : null,
     etiquetaPeriodoChip ? { etiqueta: etiquetaPeriodoChip, alQuitar: quitarPeriodo } : null,
   ].filter((f): f is { etiqueta: string; alQuitar: () => void } => f !== null);
 
@@ -445,7 +533,7 @@ export default function ReporteBodega() {
         );
       }
       const blob = await respuesta.blob();
-      const fechaHoy = fechaUtc(new Date());
+      const fechaHoy = fechaLocal(new Date());
       const casillero = clienteSeleccionado?.codigo ?? 'cliente';
       const nombrePorDefecto =
         tipo === 'estado-de-cuenta' ? `estado-de-cuenta-${casillero}-${fechaHoy}.${formato}` : `${tipo}-${fechaHoy}.${formato}`;
@@ -478,7 +566,7 @@ export default function ReporteBodega() {
 
       <section className="mt-5" aria-labelledby="titulo-tipo-reporte">
         <h2 id="titulo-tipo-reporte" className="etiqueta">1. Tipo de reporte</h2>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           {TIPOS.map((opcion) => {
             const activo = tipo === opcion.valor;
             return (
@@ -564,15 +652,45 @@ export default function ReporteBodega() {
           </div>
         )}
 
+        {tipo === 'salidas' && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="transportista-reporte" className="etiqueta">Transportista</label>
+              <select id="transportista-reporte" className="campo" value={transportista} onChange={(e) => cambiarParametro('transportista', e.target.value)}>
+                <option value="">MRW y Zoom</option>
+                <option value="MRW">MRW</option>
+                <option value="ZOOM">Zoom</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="estado-salida-reporte" className="etiqueta">Estado actual</label>
+              <select id="estado-salida-reporte" className="campo" value={estadoSalida} onChange={(e) => cambiarParametro('estadoSalida', e.target.value)}>
+                <option value="">En ruta y entregados</option>
+                <option value="EN_RUTA">En ruta</option>
+                <option value="ENTREGADO">Entregado</option>
+              </select>
+            </div>
+          </div>
+        )}
+
         <div className="space-y-3 border-t border-linea pt-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="etiqueta mb-0">Periodo (opcional)</p>
-            <div className="flex flex-wrap gap-2">
-              {ATAJOS_PERIODO.map((dias) => (
-                <button key={dias} type="button" className="btn btn-suave btn-chico" onClick={() => aplicarAtajoDias(dias)}>
-                  Últimos {dias} días
-                </button>
-              ))}
+          <div>
+            <p className="etiqueta">{tipo === 'salidas' ? 'Fecha de salida' : 'Periodo (opcional)'}</p>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Atajos de periodo">
+              {ATAJOS_PERIODO.map((atajo) => {
+                const activo = atajoElegido === atajo.valor;
+                return (
+                  <button
+                    key={atajo.valor}
+                    type="button"
+                    aria-pressed={activo}
+                    className={`btn btn-chico ${activo ? 'btn-primario' : 'btn-suave'}`}
+                    onClick={() => aplicarAtajo(atajo.valor)}
+                  >
+                    {atajo.etiqueta}
+                  </button>
+                );
+              })}
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -614,6 +732,7 @@ export default function ReporteBodega() {
                 {datos.reporte.tipo === 'inventario' && <ResumenInventarioVista reporte={datos.reporte} />}
                 {datos.reporte.tipo === 'prealertas-pendientes' && <ResumenPrealertasVista reporte={datos.reporte} />}
                 {datos.reporte.tipo === 'estado-de-cuenta' && <ResumenEstadoCuentaVista reporte={datos.reporte} />}
+                {datos.reporte.tipo === 'salidas' && <ResumenSalidasVista reporte={datos.reporte} />}
               </>
             )}
           </div>

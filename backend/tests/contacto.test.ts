@@ -13,7 +13,7 @@ describe('contacto público', () => {
     const info = await entorno.agente().get('/api/publico/info');
     expect(info.status).toBe(200);
     expect(info.body.contacto.correo).toBe('contacto@venviosexpress.com');
-    expect(info.body.contacto.direccion).toContain('Cúcuta');
+    expect(info.body.contacto.direccion).toContain('Barrio Latino');
     expect(info.body.contacto.whatsapp).toBe('573237968740');
   });
 

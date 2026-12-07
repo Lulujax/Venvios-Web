@@ -421,6 +421,17 @@ export class EnvioMemoria implements EnvioRepository, ConInstantanea {
       .sort((a, b) => a.creadoEn.getTime() - b.creadoEn.getTime())
       .map(copiar);
   }
+
+  async ultimaFechaDeEvento(envioIds: string[], tipo: string): Promise<Map<string, Date>> {
+    const buscados = new Set(envioIds);
+    const resultado = new Map<string, Date>();
+    for (const evento of this.eventos) {
+      if (evento.tipo !== tipo || !buscados.has(evento.envioId)) continue;
+      const previa = resultado.get(evento.envioId);
+      if (!previa || evento.creadoEn > previa) resultado.set(evento.envioId, new Date(evento.creadoEn));
+    }
+    return resultado;
+  }
 }
 
 export class PagoMemoria implements PagoRepository, ConInstantanea {
