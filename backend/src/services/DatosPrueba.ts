@@ -5,7 +5,10 @@ import type { Contexto } from '../config/contexto';
 import { ESTADOS_ENVIO, TIPOS_ENVIO, type EstadoEnvio } from '../domain/estados';
 import { entregaDesdePerfil } from '../domain/perfil';
 import { normalizarTracking } from '../domain/tracking';
+import { calcularPrecio } from '../domain/tarifas';
 import { logger } from '../utils/logger';
+
+const ESTADOS_CONSOLIDADO_CON_TOTAL = new Set<EstadoEnvio>(['POR_PAGAR', 'POR_CONFIRMAR', 'PAGADO', 'DESPACHADO', 'CERRADO']);
 
 export const RUTA_DATOS_PRUEBA = path.resolve(__dirname, '../../datos-prueba/paquetes-prueba.json');
 export const CONTRASENA_CLIENTES_PRUEBA = 'ClavePrueba2026!';
@@ -188,6 +191,18 @@ async function crearEnvio(
       estado: 'RECIBIDO',
       pesoCentesimas: paquete.pesoKg === null ? null : Math.round(paquete.pesoKg * 100),
       recibidoEn: new Date(),
+    });
+  }
+  if (envio.tipo === 'CONSOLIDADO' && ESTADOS_CONSOLIDADO_CON_TOTAL.has(estado)) {
+    const pesoTotalCentesimas = envio.paquetes.reduce((suma, paquete) => suma + Math.round((paquete.pesoKg ?? 0) * 100), 0);
+    const tarifas = await contexto.config.tarifas();
+    const precio = calcularPrecio(envio.modalidad, pesoTotalCentesimas, Math.round(envio.valorUsd * 100), tarifas);
+    await contexto.repos.envios.actualizar(creado.id, {
+      pesoTotalCentesimas: precio.pesoRealCentesimas,
+      pesoCobrableCentesimas: precio.pesoCobrableCentesimas,
+      fleteCentavos: precio.fleteCentavos,
+      seguroCentavos: precio.seguroCentavos,
+      totalCentavos: precio.totalCentavos,
     });
   }
 }
